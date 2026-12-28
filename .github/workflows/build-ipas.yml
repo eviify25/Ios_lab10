@@ -1,0 +1,105 @@
+name: Build four iPhone IPAs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [xcode-27, macos-26-intel]
+
+    steps:
+      - name: Check out Lab1
+        uses: actions/checkout@v4
+        with:
+          repository: eviify25/ios_lab1
+          ref: 636bedc69f30c413214ac605c1e1a8e5795455f0
+          path: sources/Lab1
+          persist-credentials: false
+
+      - name: Check out Lab3
+        uses: actions/checkout@v4
+        with:
+          repository: eviify25/ios_lab3
+          ref: b9e072be1eb8b2ea726f165a7089cfac25ac5f13
+          path: sources/Lab3
+          persist-credentials: false
+
+      - name: Check out Lab4
+        uses: actions/checkout@v4
+        with:
+          repository: eviify25/ios_lab4
+          ref: 1954d723de7bef65c97ae6fba3656c3524bb51a7
+          path: sources/Lab4
+          persist-credentials: false
+
+      - name: Check out the final Cat API project
+        uses: actions/checkout@v4
+        with:
+          repository: eviify25/Ios_lab10
+          ref: d8a694f8e2e5369d6e6dfdb134ebb3ce0ded699d
+          path: sources/Lab10
+          persist-credentials: false
+
+      - name: Build and package device apps
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcodebuild -version -sdk iphoneos
+          mkdir -p "$RUNNER_TEMP/ipas" "$RUNNER_TEMP/ipa-logs"
+          failures=0
+
+          for app in Lab1 Lab3 Lab4 Lab10; do
+            echo "::group::Build $app"
+            build="$RUNNER_TEMP/build-$app"
+            log="$RUNNER_TEMP/ipa-logs/$app.log"
+
+            if ! xcodebuild \
+              -project "sources/$app/$app.xcodeproj" -scheme "$app" \
+              -configuration Release -destination 'generic/platform=iOS' \
+              -sdk iphoneos -derivedDataPath "$build" \
+              ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
+              build > "$log" 2>&1; then
+              tail -n 80 "$log"
+              echo "::error::Device build failed for $app"
+              failures=1
+              echo "::endgroup::"
+              continue
+            fi
+
+            bundle="$build/Build/Products/Release-iphoneos/$app.app"
+            staging="$RUNNER_TEMP/package-$app/Payload"
+            if ! executable=$(plutil -extract CFBundleExecutable raw -o - "$bundle/Info.plist") || \
+              ! xcrun lipo -verify_arch arm64 "$bundle/$executable"; then
+              echo "::error::Missing ARM64 iPhone app bundle for $app"
+              failures=1
+              echo "::endgroup::"
+              continue
+            fi
+
+            mkdir -p "$staging"
+            ditto "$bundle" "$staging/$app.app"
+            ditto -c -k --norsrc --keepParent "$staging" "$RUNNER_TEMP/ipas/$app.ipa"
+            ls -lh "$RUNNER_TEMP/ipas/$app.ipa"
+            echo "::endgroup::"
+          done
+
+          exit "$failures"
+
+      - name: Upload unsigned IPAs and build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPhone-IPAs-${{ matrix.runner }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/ipas/*.ipa
+            ${{ runner.temp }}/ipa-logs/*.log
