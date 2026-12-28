@@ -8,13 +8,9 @@ permissions:
 
 jobs:
   build:
-    name: Build on ${{ matrix.runner }}
-    runs-on: ${{ matrix.runner }}
+    name: Build iPhone IPAs
+    runs-on: macos-26-intel
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [xcode-27, macos-26-intel]
 
     steps:
       - name: Check out Lab1
@@ -78,7 +74,7 @@ jobs:
             bundle="$build/Build/Products/Release-iphoneos/$app.app"
             staging="$RUNNER_TEMP/package-$app/Payload"
             if ! executable=$(plutil -extract CFBundleExecutable raw -o - "$bundle/Info.plist") || \
-              ! xcrun lipo -verify_arch arm64 "$bundle/$executable"; then
+              ! xcrun lipo "$bundle/$executable" -verify_arch arm64; then
               echo "::error::Missing ARM64 iPhone app bundle for $app"
               failures=1
               echo "::endgroup::"
@@ -98,7 +94,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: iPhone-IPAs-${{ matrix.runner }}
+          name: iPhone-IPAs
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/ipas/*.ipa
