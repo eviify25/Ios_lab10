@@ -1,0 +1,49 @@
+name: iOS unit tests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run tests on iPhone 16
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcodebuild -project Lab10.xcodeproj -scheme Lab10 \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' \
+            -only-testing:Lab10Tests -parallel-testing-enabled NO \
+            -enableCodeCoverage YES -resultBundlePath "$RUNNER_TEMP/Lab10.xcresult" \
+            test | tee "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Publish test results and check 50% line coverage per class
+        shell: bash
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Lab10.xcresult" > "$RUNNER_TEMP/tests.json"
+          xcrun xccov view --report --json "$RUNNER_TEMP/Lab10.xcresult" > "$RUNNER_TEMP/coverage.json"
+          python3 scripts/report-tests.py "$RUNNER_TEMP/tests.json" "$RUNNER_TEMP/coverage.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Xcode results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lab10-test-results
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/Lab10.xcresult
+            ${{ runner.temp }}/xcodebuild.log
+            ${{ runner.temp }}/tests.json
+            ${{ runner.temp }}/coverage.json
